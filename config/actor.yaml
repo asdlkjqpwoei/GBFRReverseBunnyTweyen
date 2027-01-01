@@ -1,0 +1,32 @@
+id: pl2300
+name: 索恩
+package:
+  character: Tweyen
+  texture_prefix: tw
+albedo:
+  black:
+    '0': tw4_satin_b_lod0_albd
+    '2': pl2300_rb4_hose_b_lod0_albd
+    '3': tw4_shoe_b_lod0_albd
+    '9': pl2300_rb4_under_b_lod0_albd
+    '11': pl2300_rb8_sleeve_b_lod0_albd
+    '12': pl2300_rb8_gauze_b_lod0_albd
+    '13': pl2300_rb8_lining_b_lod0_albd
+    '14': tw4_gold_lod0_albd
+    '15': tw4_satin_b_lod0_albd
+    '16': tw4_satin_b_lod0_albd
+    '17': tw4_satin_b_lod0_albd
+    '18': pl2300_skin_lod0_albd
+  white:
+    '0': tw4_satin_w_lod0_albd
+    '2': pl2300_rb4_hose_w_lod0_albd
+    '3': tw4_shoe_w_lod0_albd
+    '9': pl2300_rb4_under_w_lod0_albd
+    '11': pl2300_rb8_sleeve_w_lod0_albd
+    '12': pl2300_rb8_gauze_w_lod0_albd
+    '13': pl2300_rb8_lining_w_lod0_albd
+    '14': tw4_gold_lod0_albd
+    '15': tw4_ivory_lod0_albd
+    '16': tw4_ivory_lod0_albd
+    '17': tw4_satin_w_lod0_albd
+    '18': pl2300_skin_lod0_albd

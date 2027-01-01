@@ -1,0 +1,18 @@
+{
+  "ModName": "ReverseBunnyTweyen",
+  "ModVersion": "1.0.0",
+  "ModAuthor": "Unknown & nameerror",
+  "ModDll": "",
+  "ModIcon": "",
+  "IsLibrary": false,
+  "IsUniversalMod": false,
+  "ModDependencies": [
+    "gbfrelink.utility.manager"
+  ],
+  "OptionalDependencies": [],
+  "SupportedAppId": [
+    "granblue_fantasy_relink.exe"
+  ],
+  "ModId": "gbfr.reversebunny.tweyen",
+  "ModDescription": "Reverse Bunny Tweyen"
+}
