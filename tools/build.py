@@ -16,6 +16,7 @@ import bpy
 import mesh
 from mesh import Digest, Require
 from settings import Root, Read, Load, Project
+from fabric_release import ComposeLighting
 from assets import JsonBytes, Token, Materials, FabricShaderPath
 
 def VertexCount(SceneObject):
@@ -123,6 +124,10 @@ def WriteArchive(Payload, Config, Hashes, Changes, IsDev=True):
     Stem = Key + "-" + Version + Suffix
 
     Target = Root / "dist"
+
+    if "GBFRFabricLoader.dll" in Payload:
+        Target = Target / "Reloaded"
+
     Require(Target.resolve() == Target, "Output directory cannot be a symbolic link")
     Target.mkdir(exist_ok=True)
 
@@ -153,7 +158,7 @@ def WriteArchive(Payload, Config, Hashes, Changes, IsDev=True):
             file=TempArchive.name,
             sha256=ArchiveHash,
             size=TempArchive.stat().st_size,
-            game_files=len(Hashes) - 1,
+            game_files=sum(Name.startswith("GBFR/") for Name in Hashes),
             changed_from_baseline=sorted(Changes["modified"] + Changes["added"] + Changes["removed"]),
             baseline_diff=Changes,
             hashes=Hashes,
@@ -238,7 +243,12 @@ def Main(CommandLine):
     Parser.add_argument("--recalculate", action="store_true", help="Recompute all shading frames")
     Parser.add_argument("--actor", help="Optional identity check for batch calls")
 
+    Parser.add_argument("--integrated", action="store_true", help="Package approved Reloaded-II components")
     Arguments = Parser.parse_args(CommandLine)
+    Require(
+        not Arguments.integrated or Arguments.release or Arguments.dev,
+        "Use -Integrated with -Mode Dev or -Mode Release",
+    )
 
     Actor, Config, Policy = Project()
     Key = Token(Actor["id"])
@@ -278,6 +288,11 @@ def Main(CommandLine):
 
     if Arguments.release:
         Require(Approved == Hashes, "Release differs from the accepted resource or manifest hashes. Use Dev.")
+
+    if Arguments.integrated:
+        Native, NativeHashes = ComposeLighting(Config)
+        Payload.update(Native)
+        Hashes.update(NativeHashes)
 
     if Arguments.dev or Arguments.release:
         WriteArchive(Payload, Config, Hashes, Changes, Arguments.dev)

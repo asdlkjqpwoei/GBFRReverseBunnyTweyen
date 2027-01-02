@@ -1,0 +1,28 @@
+files:
+  Fabric/GBFRFabricLighting.addon64: c04b9d10b005a111a1097293afb19f232f123e665aed3113efad6f01eaa603ab
+  Fabric/Installation.md: 1c62653f5e1649b720396833067dd2e1bd66cd8394d342692df0ba5ea14710b6
+  Fabric/ReShade-LICENSE.md: d2bb5eb908e9aa7ac2f7f4cf6441d62e1f6ac1256cf22bb5289516c9f30e5f0a
+  Fabric/Runtime/ReShade64.asi: df86e94e6ed75c8cc19866a33064ca6467e6122f8bcdb595f8d234241540852b
+  GBFRFabricLoader.dll: e6183bc2bfd5197dccd108c4073d90a6d17e43654d844475a3495da86b1faea9
+  ModConfig.json: 6aaa011429da1200b0a0cd9d9b17b4e7fb64f18b4ec9de48bbf4a61fbea4ead0
+guide: |
+  # Reverse Bunny · Reloaded-II 正式版
+
+  ## 安装
+
+  退出游戏，将本包直接解压到 Reloaded-II 的 Mods 文件夹。更新时合并同名目录并覆盖同名文件，包括 ModConfig.json。
+  沿用原有的 GBFR Mod Manager。在 Reloaded-II 中启用本角色后启动游戏，无需另装 ReShade、移动文件或配置预设。
+  每个角色均可独立使用。首次逐个测试时只勾选需要检查的角色模组，保留 GBFR Mod Manager 及其依赖。
+
+  ## 光照与兼容
+
+  内置 ReShade 6.9.1 Full Add-On x64 和 GBFR Fabric Lighting，用于本地离线单机。请勿在联机或反作弊环境使用。
+  多个角色同时启用时复用同一份运行库和光照插件。若已有可用的 ReShade 实例，优先使用该实例。
+  若已加载同名光照插件，则沿用已加载的版本。遇到未识别的图形代理或插件加载失败时保留纯资源效果。
+  角色模组目录的 FabricLoader.log 记载启动结果。内置运行库日志默认位于 Fabric/Runtime/ReShade.log。
+  绘制记录中的 same-batch HDR and dual-source transmission bound 表示已接管过符合条件的透明批次。
+
+  ## 停用
+
+  退出游戏，在 Reloaded-II 中禁用对应角色，重新启动生效。卸载只需移除对应模组目录，无需清理游戏目录。
+  内置运行库来自 https://reshade.me/ ，许可见同目录 ReShade-LICENSE.md。本包仅供本地使用。

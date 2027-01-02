@@ -1,0 +1,8 @@
+bridgeSha256: "56689a1fc2dc8a5fa174e7fe6a276df2e7cb2e8b8c9611cce4ba8da81f6f32ee"
+# DXBC byte count and 16-byte header identifier. Game build 26700131.
+# Identical registered Element programs may come from other enabled packages.
+previousFabric:
+  - [18812, "2de0df59deeec8d603d87bba1b1f7437"]
+  - [19456, "18939dbfbc7c648a2b5e022de4458e8e"]
+  - [16228, "1f7c22c1c2462285990dfd8036436e32"]
+  - [16732, "9c4bcb00b54da13db30901070a3b52ec"]

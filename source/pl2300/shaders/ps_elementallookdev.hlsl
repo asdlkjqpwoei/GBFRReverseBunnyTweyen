@@ -5,14 +5,12 @@ cbuffer CharacterShaderParam : register(b7) { float4 g_CharacterParam; }
 cbuffer CamParam_HPixel_Buffer : register(b13) { float4 g_CameraParam; float4 g_CameraVec; float4 g_CameraParam2; }
 Texture2D<float4> g_AlbedoMap : register(t0);
 Texture2D<float4> g_NormalMap : register(t1);
-Texture2D<float4> g_ShadowTexture : register(t3);
 Texture2D<float4> g_Mask1 : register(t5);
 Texture2D<float4> g_Mask3 : register(t6);
 Texture2D<float4> VolumeCloudAlphaMaskTexture : register(t7);
 Texture2D<float4> g_BooleanMask : register(t8);
 StructuredBuffer<uint> g_InstanceParam : register(t27);
 SamplerState ModelSampler : register(s0);
-#define Shadow g_ShadowTexture
 
 struct Input
 {
@@ -92,7 +90,7 @@ float3 SurfaceNormal(Input V)
     return normalize(mad(Z,V.Normal.xyz,mad(Step.x,V.Tangent.xyz,-Step.y*V.Bitangent.xyz)));
 }
 
-float4 Element(Input V,float SurfaceDepth)
+float4 Element(Input V,float SurfaceDepth,out float User)
 {
     uint Index=V.Index;
     [branch] if(asfloat(g_InstanceParam[Index+5])!=0.0)
@@ -130,7 +128,7 @@ float4 Element(Input V,float SurfaceDepth)
     }
 
     uint Mode=g_InstanceParam[Index+3];
-    float User=Mode==1 ? g_CharacterParam.y : Mode==2 ? g_CharacterParam.z : Mode==3 ? g_CharacterParam.w : 1;
+    User=Mode==1 ? g_CharacterParam.y : Mode==2 ? g_CharacterParam.z : Mode==3 ? g_CharacterParam.w : 1;
     float2 Scale=Scene[5].w>.5 ? Scene[7].zw : float2(1,1);
     float3 Glow=exp2(log2(abs(mad(Tint,Detail,1)))*Params[4].z)-1;
     Glow=Scale.x*(User*(Flicker*(Mask.x*Glow)));
@@ -144,108 +142,194 @@ bool IsTweyen()
 }
 
 
-// Only the tagged material needs the target size. If not supplied by this pass,
-// use the native Element VS's unmodified current-frame clip position.
-cbuffer HPixel_Buffer : register(b12) { float4 g_TargetUvParam; }
+#ifdef FABRIC_BRIDGE
+// Same-batch HDR copy, taken before this fabric is drawn. Source alpha
+// and depth are shared with the unmodified standalone program.
+Texture2D<float3> g_LitBacking : register(t30);
 
-float ScreenShadow(Input V)
+// Opaque character visibility, zero if absent. This sample gates only
+// direct illumination. It must never change coverage or transmission.
+Texture2D<float> g_Visibility : register(t31);
+
+static float FabricTransmission=1;
+
+// Estimate confidence in a lit, warm substrate. Never apply inverse skin
+// reflectance to a bright blue weapon, open sky or unlit clear pixels.
+float BackingWeight(float3 C)
 {
-    uint W,H;
-    Shadow.GetDimensions(W,H);
-    if(W==0 || H==0) return 1;
-    float2 UV=V.Extra6.xy/max(V.Extra6.w,.00001)*float2(.5,-.5)+.5;
-    if(all(g_TargetUvParam.zw>1)) UV=V.Position.xy/g_TargetUvParam.zw;
-    float2 HalfTexel=.5/float2(W,H);
-    // A compact footprint softens hard screen-shadow transitions across a thin surface.
-    float2 Radius=HalfTexel*4;
-    float Value=Shadow.SampleLevel(ModelSampler,clamp(UV,HalfTexel,1-HalfTexel),0).r*.40;
-    [unroll] for(int i=0;i<4;i++)
+    float H=max(C.r,.00001);
+    float Sky=max(.00001,Scene[1].w);
+    float Range=smoothstep(.59*Sky,1.31*Sky,H);
+    float2 Relative=C.gb/H;
+    return Range*(1-smoothstep(.465,.595,Relative.x))*(1-smoothstep(.55,.82,Relative.y))*
+           smoothstep(.13,.265,Relative.x)*smoothstep(.065,.15,Relative.y);
+}
+
+float3 LitFabric(Input V,float3 Tint,float4 Map,float User,bool Black,float Alpha,float NdotL,float2 Extent)
+{
+    int2 Pixel=int2(V.Position.xy);
+    float3 Base=max(0,g_LitBacking.Load(int3(Pixel,0)));
+    // Element interpolates the normal in view space. Do not dot it
+    // against a world-space camera ray when the camera turns.
+    float3 ClothNormal=normalize(V.Normal.xyz);
+    float Rim=1-saturate(abs(ClothNormal.z));
+    float3 Thread=Map.rgb/(Black ? float3(.15,.098,.117) : float3(.753,.738,.753));
+    float3 Skin=float3(.965,.468,.352);
+    // Reject dissimilar neighbours before estimating local illumination.
+    // Radius follows projected size. Sampling never crosses the viewport.
+    float Radius=clamp(.009*Extent.y/max(.5,V.Extra6.w),1,31);
+    float W=BackingWeight(Base);
+    float Weight=W*6;
+    float Sun=Weight*saturate(g_Visibility.Load(int3(Pixel,0)));
+    float3 Sum=Base*Weight;
+    static const float2 Offsets[] = {
+        float2(1,0),float2(-1,0),float2(0,1),float2(0,-1),
+        float2(.36,.36),float2(-.36,.36),float2(.36,-.36),float2(-.36,-.36)
+    };
+    [unroll] for(int I=0;I<8;I++)
     {
-        float2 U=UV+Radius*float2((i&1)?1:-1,(i&2)?1:-1);
-        Value+=Shadow.SampleLevel(ModelSampler,clamp(U,HalfTexel,1-HalfTexel),0).r*.15;
+        int2 P=clamp(Pixel+int2(round(Offsets[I]*Radius)),0,int2(Extent)-1);
+        float3 C=max(0,g_LitBacking.Load(int3(P,0)));
+        float S=BackingWeight(C)*(1-W*smoothstep(.085,.38,length(Base-C)/max(.001,Base.r+C.r)));
+        Sun+=S*saturate(g_Visibility.Load(int3(P,0)));
+        Weight+=S;
+        Sum+=C*S;
     }
-    return saturate(max(Value,Scene[2].w));
+
+    // On loose sleeves and hems the first visible surface behind the cloth
+    // can be a distant wall. Extend the nearby incident field across the
+    // gap, guided by the smooth projected normal of the garment.
+    float2 Slope=ClothNormal.xy*float2(1,-1)*sign(ClothNormal.z);
+    float2 Inward=-Slope*rsqrt(max(1e-12,dot(Slope,Slope)));
+    float2 Across=float2(Inward.y,-Inward.x);
+    float Sky=max(.00001,Scene[1].w);
+    float3 Fallback=Sky;
+    [branch] if(Weight<6)
+    {
+        float3 NearSum=0;
+        float NearWeight=0;
+        static const float2 Guides[] = {
+            float2(1.2,0),float2(2.4,0),float2(3.8,.65),float2(3.8,-.65),
+            float2(5.2,0)
+        };
+        [unroll] for(int J=0;J<5;J++)
+        {
+            float2 Offset=Guides[J].x*Inward+Guides[J].y*Across;
+            int2 P=clamp(Pixel+int2(round(Offset*Radius)),0,int2(Extent)-1);
+            float3 C=max(0,g_LitBacking.Load(int3(P,0)));
+            float S=BackingWeight(C);
+            NearWeight+=S;
+            NearSum+=S*C;
+        }
+
+        Fallback=lerp(Sky*1.65,NearSum/max(.0001,NearWeight)/Skin,smoothstep(0,1.8,NearWeight));
+    }
+
+    float3 Mean=Sum/max(Weight,.0001);
+    float3 Ambient=lerp(Fallback,Mean/Skin,smoothstep(.10,6,Weight));
+    float L=max(.0001,dot(Ambient,float3(.2126,.7152,.0722)));
+
+    // Reflection is attached to the garment. Only the hardware blend
+    // carries the actual colour behind it, once for each visible layer.
+    // Retain the light's hue and soften tints from the substrate.
+    float3 Key=max(0,Scene[0].xyz*Scene[0].w)*.318309886;
+    float Visibility=Sun/max(.0001,Weight)*smoothstep(.05,6,Weight);
+    float3 Light=lerp(L,Ambient,.82);
+    if (Black)
+        Light*=sqrt(Sky/L);
+    else
+    {
+        // The backing already includes the key. Bound the additional
+        // directional response by the local field. Roll off very bright
+        // reflections relative to sky, before the game applies bloom.
+        float3 Bounce=lerp(L,Ambient,.36)*lerp(.51,1.09,L/(L+Sky));
+        float3 Direct=Key*Visibility*(.20+.38*NdotL);
+        float3 Room=Bounce*1.40;
+        float Exposure=.255*L/Sky;
+        Light=(Bounce+Room*Direct/max(.0001,Room+Direct))*rsqrt(1+Exposure*Exposure);
+    }
+    float3 Fiber=Tint*max(0,User);
+    float Wrap=1+.31*(NdotL-.48);
+
+    // Increased optical path at grazing angles. Scatter the additional
+    // intercepted light back from pale fibres rather than tinting the skin.
+    float Path=Rim*(1.63-.63*Rim);
+    float Optical=Black ? 1.04 : 1.46;
+    FabricTransmission=pow(max(.0001,1-Alpha),Path*Optical);
+    float Scatter=(1-FabricTransmission)*(1-Alpha)/max(.0001,Alpha);
+
+    if(Black)
+    {
+        float Glint=4*Rim*(1-Rim);
+        float3 Carbon=float3(.022,.028,.035)*(Wrap+.48*Scatter);
+        float3 Silk=float3(.038,.055,.070)*Glint*(.32+.78*NdotL);
+        return Light*Fiber*sqrt(max(0,Thread))*(Carbon+Silk);
+    }
+
+    float3 Yarn=sqrt(max(0,Thread))*float3(1.76,2.14,2.45);
+    float Open=saturate(1-Path);
+    float Forward=Open*Open*(.07+.07*NdotL);
+    return Light*Fiber*Yarn*((1+.22*NdotL)*(1-Forward)+Scatter*.87);
 }
 
-float Photopic(float3 RGB)
+#else
+// The Element pass has no local shadow or IBL textures. Assume the shadowed
+// part of the key and let the existing translucent blend carry local changes.
+float3 FabricLight(Input V,float3 Albedo,float3 InstanceColor,float NdotL,float User)
 {
-    return dot(RGB,float3(.2126,.7152,.0722));
+    float3 Key=max(0,Scene[0].xyz*Scene[0].w);
+    float Peak=max(Key.x,max(Key.y,Key.z));
+    float3 Shade=max(0,Scene[20].xyz);
+    if(!any(Shade)) Shade=1;
+    float3 Direct=Key*((248.0/255.0)*NdotL*saturate(Scene[2].w));
+    float3 DiffuseIBL=Shade*max(0,Scene[1].w)*(.8*Peak/(.5+Peak));
+    return InstanceColor*Albedo*max(0,User)*.318309886*(Direct+DiffuseIBL);
 }
+#endif
 
-// Local fabric density follows the two rear armholes. Each ellipse is mapped
-// separately for UV islands; the mask does not depend on pixel coordinates.
-float ArmholeFalloff(float2 P,float2 Center,float2 U,float2 V)
-{
-    float2 D=P-Center;
-    float2 Q=D.x*U+D.y*V;
-    return 1.0-smoothstep(.24,1.0,dot(Q,Q));
-}
-
-float ArmholeDensity(float2 UV)
-{
-    float2 P=UV*1000.0;
-    float R=ArmholeFalloff(P,float2(454.8774,227.5463),float2(-.09769,.01868),float2(-.00712,.05551));
-    R=max(R,ArmholeFalloff(P,float2(499.7363,642.6582),float2(-.12182,.04695),float2(.08257,.01851)));
-    if(UV.x<.7475)
-        R=max(R,ArmholeFalloff(P,float2(746.5121,639.9744),float2(-.05406,.04645),float2(.13181,-.00344)));
-    float Y=(P.y-215.0)/5.2;
-    float T=saturate(1-Y*Y);
-    float Boundary=259.0+.55*max(0,226.0-P.y)+2.3*T*T;
-    float L=ArmholeFalloff(P,float2(269.9,219.4),float2(.077,0),float2(.035,.038));
-    L*=smoothstep(-.2,2.4,P.x-Boundary);
-    return max(.39*R,.365*L);
-}
-
-float4 Cloth(Input V,float4 Native)
+float4 Cloth(Input V,float4 Native,float User)
 {
     bool Black=Params[5].x==4;
     float4 Map=g_AlbedoMap.Sample(ModelSampler,V.UV.xy);
     float A=saturate(Map.a);
     float Density=1+(Black ? 2.06 : 1.06)*(1-A)*(1-A);
     float3 N=SurfaceNormal(V);
-    float3 L=Scene[1].xyz;
-    L*=rsqrt(max(dot(L,L),.0001));
-    float Nl=dot(N,L);
-    float Facing=saturate(abs(N.z));
-    float Edge=(1-Facing)*(1-Facing);
-    float NdotL=saturate((Nl+.20)/1.20);
-    float Diffuse=NdotL+.16*saturate(-Nl);
-    float3 H=L+float3(0,0,1);
-    H*=rsqrt(max(dot(H,H),.0001));
-    float SmoothSpec=pow(saturate(dot(N,H)),12.0)*NdotL;
-    float ClothSpec=(.08+.92*Edge)*saturate(.52+.48*Nl);
-    float Shadowing=ScreenShadow(V);
+    float NdotL=saturate(dot(N,Scene[1].xyz));
+    float Edge=1-saturate(abs(N.z));
+    Edge*=Edge;
 
     // White and black use the two native tint vectors as relative reflectance controls.
     float3 C1=Params[2].xyz/(Black ? float3(.01,.009,.008) : float3(2.15,2.48,2.68));
     float3 C2=Params[3].xyz/(Black ? float3(.01,.009,.008) : float3(.94,1.09,1.18));
     float3 Tint=lerp(C1,C2,Edge);
-    float3 Fiber=Photopic(Map.rgb)*(Black ? float3(.320,.497,.789) : float3(1.055,1.26,1.49));
-    float3 Gloss=Black ? float3(.037,.044,.051) : float3(.102,.124,.158);
-    float3 Incident=max(0,Scene[0].xyz*Scene[0].w)*(.318309886*lerp(Black ? .57 : .36,1,Shadowing));
-    Incident=lerp(Photopic(Incident).xxx,Incident,.44);
-    float3 Direct=(Black ? 1.51 : 1.32)*Incident/(1+Photopic(Incident)*.105);
-    float Sky=max(0,Scene[2].z);
-    if(Sky<=0) Sky=max(0,Scene[1].w);
-    float Bounce=Photopic(max(0,Scene[0].xyz*Scene[0].w));
-    float3 AmbientLight=float3(1.08,1.16,1.29)*(Sky/(1+.19*Sky)+(Black ? .197 : .221)*Bounce/(1+.075*Bounce));
-    float3 Irradiance=AmbientLight+Diffuse*Direct;
-    float3 Reflections=Gloss*((.48*SmoothSpec+ClothSpec)*Direct+.48*Edge*AmbientLight);
+#ifndef FABRIC_BRIDGE
+    float3 BlackFiber=float3(.20,.31,.375);
+    float3 Fiber=Map.rgb*(Black ? BlackFiber : float3(.58,.99,1.19));
+#endif
     uint Instance=g_InstanceParam[V.Index];
     float3 InstanceColor=float3(Instance&255,(Instance>>8)&255,(Instance>>16)&255)*(1.0/255.0);
-    float3 Result=InstanceColor*Tint*(Fiber*Irradiance+Reflections);
+#ifndef FABRIC_BRIDGE
+    float3 Result=FabricLight(V,Tint*Fiber,InstanceColor,NdotL,User);
     // Keep silhouettes translucent and attenuate grazing reflections.
     Result*=1-(Black ? .48 : .28)*Edge;
-    // Keep instance fades, cloud occlusion and fully clear pixels intact.
-    float Sewing=ArmholeDensity(V.UV.xy)*(Black ? 1.0 : .26);
-    float Extra=saturate(1-A*Density)*Sewing;
-    return float4(Result,Native.a*(Density+Extra/max(A,.18)));
+#endif
+    // The paired shoulder normals carry the turn. Keep the fabric coverage
+    // continuous across UV islands, including instance fades and cloud occlusion.
+    float Alpha=Native.a*Density;
+#ifdef FABRIC_BRIDGE
+    uint W,H;
+    g_LitBacking.GetDimensions(W,H);
+    if(!W || !H) return float4(Native.rgb,Alpha);
+    float3 Result=LitFabric(V,Tint*InstanceColor,Map,User,Black,saturate(Alpha),NdotL,float2(W,H));
+#endif
+    return float4(Result,Alpha);
 }
 
 float4 Shade(Input V,float SurfaceDepth)
 {
-    float4 Native=Element(V,SurfaceDepth);
-    [branch] if(IsTweyen()) Native=Cloth(V,Native);
+    float User;
+    float4 Native=Element(V,SurfaceDepth,User);
+    [branch] if(IsTweyen()) Native=Cloth(V,Native,User);
     return Native;
 }
 
@@ -296,12 +380,22 @@ float ShoulderMask(float2 UV)
     return A;
 }
 
-struct ColorDepth { float4 Color : SV_Target0; float Depth : SV_DepthLessEqual; };
+struct ColorDepth
+{
+    float4 Color : SV_Target0;
+#ifdef FABRIC_BRIDGE
+    float4 Transmission : SV_Target1;
+#endif
+    float Depth : SV_DepthLessEqual;
+};
 ColorDepth Main(Input V)
 {
     ColorDepth O;
     float Shoulder=ShoulderMask(V.UV.xy);
     O.Depth=ClothDepth(V,Shoulder,.0085);
     O.Color=Shade(V,O.Depth);
+#ifdef FABRIC_BRIDGE
+    O.Transmission=float4((1-O.Color.a)*FabricTransmission.xxx,1-O.Color.a);
+#endif
     return O;
 }

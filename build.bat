@@ -5,9 +5,15 @@ set "exe=%BLENDER_BIN%"
 set "mode="
 set "actor="
 set "selftest="
+set "integrated="
 set "recalc="
 
 :parse
+if /i "%~1"=="-Integrated" (
+    set "integrated=--integrated"
+    shift /1
+    goto parse
+)
 if "%~1"=="" goto locate
 if /i "%~1"=="-SelfTest" (
     set "selftest=--self-test"
@@ -61,7 +67,7 @@ if errorlevel 1 exit /b 1
 
 rem Tangent accumulation order changes half-precision bytes with parallel Blender jobs.
 rem Geometry edits can trigger a rebuild even without -Recalculate.
-"%BlenderExecutable%" --background --factory-startup --disable-autoexec --threads 1 --python-exit-code 1 --python "%entry%" -- %mode% %actor% %selftest% %recalc%
+"%BlenderExecutable%" --background --factory-startup --disable-autoexec --threads 1 --python-exit-code 1 --python "%entry%" -- %mode% %actor% %selftest% %recalc% %integrated%
 set "rc=%errorlevel%"
 if not "%rc%"=="0" >&2 echo Blender build failed with exit code %rc%.
 exit /b %rc%
@@ -72,6 +78,7 @@ exit /b 2
 
 :help
 echo build.bat [-Mode Check^|Dev^|Release] [-Blender "path to blender.exe"] [-Actor ID]
-echo           [-SelfTest] [-Recalculate]
+echo           [-SelfTest] [-Recalculate] [-Integrated]
+echo Use -Mode Dev or -Mode Release with -Integrated for a standalone mod in dist\Reloaded.
 echo Default: Check only. Use -Mode Dev to write a verified local candidate.
 exit /b 0

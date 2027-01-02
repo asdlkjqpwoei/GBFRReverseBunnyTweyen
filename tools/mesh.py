@@ -218,13 +218,29 @@ def PackLevel(Group, Layout, Palette, Armature, Refresh=False):
         Vertices["p"][VertexIndices] = Positions
         Vertices["uv"][VertexIndices] = Uv
 
-        Changed = GeometryHash(Positions, Uv) != Row["geometry_hash"]
+        CurrentGeometry = GeometryHash(Positions, Uv)
+        Changed = CurrentGeometry != Row["geometry_hash"]
+        Local = Row.get("local_shading")
         Normals, Tangents, Signs = Shading(ObjectMesh, LoopIndices, False)
         Original["n"][VertexIndices] = Normals
         Original["t"][VertexIndices] = Tangents
         Original["s"][VertexIndices] = Signs
 
-        if Refresh or Changed:
+        # Apply authored corner normals only to the named export vertices on the
+        # matching mesh. Preserve the community tangent frames everywhere else.
+        if not Refresh and Local and CurrentGeometry == Local["geometry_hash"]:
+            Selected = np.isin(VertexIndices, Local["vertices"])
+            Require(
+                Selected.any() and Selected.sum() == len(Local["vertices"]),
+                Name + " local shading references a missing or repeated vertex",
+            )
+            Edited = Shading(ObjectMesh, LoopIndices, True)
+
+            for OriginalField, EditedField in zip((Normals, Tangents, Signs), Edited):
+                OriginalField[Selected] = EditedField[Selected]
+
+            Rebuilt[VertexIndices[Selected]] = True
+        elif Refresh or Changed:
             Normals, Tangents, Signs = Shading(ObjectMesh, LoopIndices, True)
             Rebuilt[VertexIndices] = True
 

@@ -2,8 +2,8 @@ namePrefix: ReverseBunny
 descriptionPrefix: Reverse Bunny
 gameResources: 161
 fabricShader:
-  psoSha256: "10cfe99e26c5330e616aad51c055baa12da49b73275a1c15343e14cd75c862d7"
-  hlslSha256: "4e0980ecc175e65dcbb7366c37b9c51af93fb4009939cc8e9ffc5bd2544f4fbc"
+  psoSha256: "a6a4329f66578ceddfc22994aedceb793c91f12cf6f7156dcf7f917fed2f318c"
+  hlslSha256: "2c4e23facb78c795761c1545038262db1b490dcf895eb91fcafd62928a567954"
   materialSha256:
     '4': "6513af1bb5b08795d105d72fa07e188f5bd34aa856afc05e34fb0dd388386364"
     '5': "16f843a64b0c046aa59ad10ca2248ed73d1e64bd65a4bc13643599265ec3e127"
